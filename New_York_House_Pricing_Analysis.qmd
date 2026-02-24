@@ -1,0 +1,1243 @@
+---
+title: "New York (Saratoga) Housing Prices"
+subtitle: "Group L15G04"
+author: "Damien Chim"
+format:
+  revealjs:
+    auto-slide: 20000
+    embed-resources: true
+    code-overflow: wrap
+    code-fold: false
+    code-line-numbers: false
+    slide-number: true
+---
+
+## Motivation {.smaller}
+
+::::: columns
+::: {.column width="60%"}
+### 🏦 Economic Perspective
+
+-   **Housing market trends** affect economic indicators: GDP, inflation, and interest rates.
+-   Price prediction supports:
+    -   Urban planning
+    -   Infrastructure development
+    -   Taxation policy design
+
+### 🧍 Personal Perspective
+
+-   Helps individuals:
+    -   Make informed **buy/sell** decisions
+    -   Estimate **mortgage affordability**
+    -   Plan **long-term investments**
+-   Creates a **fairer housing market**.
+:::
+
+::: {.column width="40%"}
+![House price , source:harbaughrealestate.com](house%20price.png){width="100%"}
+:::
+:::::
+
+## Description of dataset {.smaller}
+
+```{r}
+#| echo: false
+#| message: false
+#| warning: false
+library(knitr)
+library(kableExtra)
+
+df <- read.delim("housing-prices-ge19.txt", header = TRUE)
+
+#
+df_subset <- head(df, 2)
+
+#
+categorical_vars <- c("Waterfront", "New.Construct", "Central.Air", "Heat.Type", "Fuel.Type", "Style", "Test")
+continuous_vars <- setdiff(names(df_subset), categorical_vars)
+
+#
+kable(df_subset, format = "html", caption = "Table: First Two Observations of Saratoga Housing Data") %>%
+  kable_styling(full_width = TRUE, font_size = 14) %>%
+  row_spec(0, bold = TRUE) %>%
+  column_spec(which(names(df_subset) %in% categorical_vars), background = "#e6f0ff") %>%
+  column_spec(which(names(df_subset) %in% continuous_vars), background = "#e6ffe6")
+```
+
+::::: columns
+::: {.column width="60%"}
+-   **Data brief**: Random sample of 1734 houses extracted from the full Saratoga Housing Data (De Veaux), in 2006. **(Secondary Source)**
+
+-   **Number of observations**: 1734 rows\
+
+-   **Number of variables**: 17 variables\
+
+    -   6 Categorical
+    -   11 Continuous
+:::
+
+::: {.column width="40%"}
+[<strong>6 Categorical Variables:</strong>]{style="color:blue"}
+
+-   Waterfront: Yes / No
+
+-   New Construction: Yes / No
+
+-   Central Air: Yes / No
+
+[<strong>11 Continuous Variables:</strong>]{style="color:green"}
+
+-   Price: e.g. 189900, 1080000, ...
+
+-   Lot Size: e.g. 0.92, 2.5, ...
+
+-   Age: e.g. 1, 2, 3, ...
+
+-   Land Value: e.g. 50000, 22300, ...
+:::
+:::::
+
+## Ultimate Goal: Predict house prices {.smaller}
+
+#### Workflow:
+
+-   Apply transformations to variables with skewness.
+-   Use different model selection methods/criterion to select predictors.
+    -   Methods:
+        -   Forward stepwise
+        -   Backward stepwise
+    -   Criterions:
+        -   AIC
+        -   BIC
+        -   F-test p-values
+-   Fit the model(s) and verify assumptions.
+-   Assess performance of model(s) and discuss their limitations.
+
+## Data Cleaning {.smaller}
+
+::::: columns
+::: {.column width="60%"}
+-   Data set is well-prepared with no missing values.\
+-   No implausible values found in the data.\
+-   Cleaning performed:
+    -   Made category variables into factors.\
+    -   Fixed variable names using `clean_names()` from the `janitor` package.
+    -   Removed extreme outliers, specifically $log(\text{prices})$ that are more than $3\ \text{SD's}$ away from the mean.
+-   A "Test" column is remained in the data set and used for out-of-sample testing.
+:::
+
+::: {.column width="40%"}
+```{r}
+#| include: false
+df = read.delim("housing-prices-ge19.txt")
+df = df |>
+  janitor::clean_names() |>
+  tidyr::drop_na() |>
+  dplyr::mutate(
+    waterfront = as.factor(waterfront),
+    new_construct = as.factor(new_construct),
+    central_air = as.factor(central_air),
+    fuel_type = as.factor(fuel_type),
+    heat_type = as.factor(heat_type),
+    sewer_type = as.factor(sewer_type),
+  )
+```
+
+![](images/clipboard-1554382969.png){fig-align="center" width="400"}
+:::
+:::::
+
+## Transformations {.smaller}
+
+```{r}
+#| echo: false
+#| message: false
+#| warning: false
+library(tidyverse)
+library(ggpubr)
+# Load the patchwork package
+library(patchwork)
+library(gridExtra)
+
+
+# Create the plots and store them in variables
+# First set: Price
+p1 <- df |> ggplot() +
+  aes(x = price) +
+  geom_histogram(aes(y = after_stat(density)), fill = "#440154") +
+  labs(x = "Price") +
+  theme_bw() +
+  theme(axis.ticks = element_blank(), axis.text = element_blank())
+
+p2 <- df |> ggplot() +
+  aes(sample = price) +
+  stat_qq_line() +
+  stat_qq(colour = "#440154", size = 1, alpha = 0.6) +
+  theme_bw() +
+  theme(axis.ticks = element_blank(), axis.text = element_blank())
+
+# Second set: Age
+p3 <- df |> ggplot() +
+  aes(x = age) +
+  geom_histogram(aes(y = after_stat(density)), fill = "#21908C") +
+  labs(x = "Age") +
+  theme_bw() +
+  theme(axis.ticks = element_blank(), axis.text = element_blank())
+
+p4 <- df |> ggplot() +
+  aes(sample = age) +
+  stat_qq_line() +
+  stat_qq(colour = "#21908C", size = 1, alpha = 0.6) +
+  theme_bw() +
+  theme(axis.ticks = element_blank(), axis.text = element_blank())
+
+# Third set: Land Value
+p5 = df |> ggplot() +
+  aes(x = land_value) +
+  geom_histogram(aes(y = after_stat(density)), fill = "#FDE725") +
+  labs(x = "Land value") +
+  theme_bw() +
+  theme(axis.ticks = element_blank(), axis.text = element_blank())
+
+p6 <- df |> ggplot() +
+  aes(sample = land_value) +
+  stat_qq_line() +
+  stat_qq(colour = "#FDE725", size = 1, alpha = 0.6) +
+  theme_bw() +
+  theme(axis.ticks = element_blank(), axis.text = element_blank())
+
+# Fourth set: Living area
+p7 = df |> ggplot() +
+  aes(x = living_area) +
+  geom_histogram(aes(y = after_stat(density)), fill = "#5DC863") +
+  labs(x = "Living area") +
+  theme_bw() +
+  theme(axis.ticks = element_blank(), axis.text = element_blank())
+
+p8 <- df |> ggplot() +
+  aes(sample = living_area) +
+  stat_qq_line() +
+  stat_qq(colour = "#5DC863", size = 1, alpha = 0.6) +
+  theme_bw() +
+  theme(axis.ticks = element_blank(), axis.text = element_blank())
+
+p9 = df |> ggplot() +
+  aes(x = pct_college) +
+  geom_histogram(aes(y = after_stat(density)), fill = "#5DC863") +
+  labs(x = "Percentage College") +
+  theme_bw() +
+  theme(axis.ticks = element_blank(), axis.text = element_blank())
+
+p10 <- df |> ggplot() +
+  aes(sample = pct_college) +
+  stat_qq_line() +
+  stat_qq(colour = "#5DC863", size = 1, alpha = 0.6) +
+  theme_bw() +
+  theme(axis.ticks = element_blank(), axis.text = element_blank())
+
+(p1 + p2) / (p3 + p4) / (p5 + p6)
+
+# grid.arrange(p1, p2, p3, p4, p5, p6, p7, p8,
+#              nrow = 4,
+#              layout_matrix = rbind(c(1, 2), c(3, 4), c(5, 6), c(7, 8)))
+```
+
+-   Apply transformations such as $log(x)$, $\sqrt{x}$, $\sqrt[3]{x}$ (for right skew) and $x^2$ (for left skew) to correct skewness.
+
+## Transformations Results {.smaller}
+
+```{r}
+#| echo: false
+#| message: false
+#| warning: false
+library(tidyverse)
+library(ggpubr)
+# Load the patchwork package
+library(patchwork)
+library(gridExtra)
+
+
+# Create the plots and store them in variables
+# First set: Price
+p1 <- df |> ggplot() +
+  aes(x = log(price)) +
+  geom_histogram(aes(y = after_stat(density)), fill = "#440154") +
+  labs(x = "log(Price)") +
+  theme_bw() +
+  theme(axis.ticks = element_blank(), axis.text = element_blank())
+
+p2 <- df |> ggplot() +
+  aes(sample = log(price)) +
+  stat_qq_line() +
+  stat_qq(colour = "#440154", size = 1, alpha = 0.6) +
+  theme_bw() +
+  theme(axis.ticks = element_blank(), axis.text = element_blank())
+
+# Second set: Age
+p3 <- df |> ggplot() +
+  aes(x = sqrt(age)) +
+  geom_histogram(aes(y = after_stat(density)), fill = "#21908C") +
+  labs(x = "sqrt(Age)") +
+  theme_bw() +
+  theme(axis.ticks = element_blank(), axis.text = element_blank())
+
+p4 <- df |> ggplot() +
+  aes(sample = sqrt(age)) +
+  stat_qq_line() +
+  stat_qq(colour = "#21908C", size = 1, alpha = 0.6) +
+  theme_bw() +
+  theme(axis.ticks = element_blank(), axis.text = element_blank())
+
+# Third set: Land Value
+p5 = df |> ggplot() +
+  aes(x = (land_value) ^ (1 / 3)) +
+  geom_histogram(aes(y = after_stat(density)), fill = "#FDE725") +
+  labs(x = "cbrt(Land value)") +
+  theme_bw() +
+  theme(axis.ticks = element_blank(), axis.text = element_blank())
+
+p6 <- df |> ggplot() +
+  aes(sample = (land_value) ^ (1 / 3)) +
+  stat_qq_line() +
+  stat_qq(colour = "#FDE725", size = 1, alpha = 0.6) +
+  theme_bw() +
+  theme(axis.ticks = element_blank(), axis.text = element_blank())
+
+# Fourth set: Living area
+p7 = df |> ggplot() +
+  aes(x = living_area) +
+  geom_histogram(aes(y = after_stat(density)), fill = "#5DC863") +
+  labs(x = "Living area") +
+  theme_bw() +
+  theme(axis.ticks = element_blank(), axis.text = element_blank())
+
+p8 <- df |> ggplot() +
+  aes(sample = living_area) +
+  stat_qq_line() +
+  stat_qq(colour = "#5DC863", size = 1, alpha = 0.6) +
+  theme_bw() +
+  theme(axis.ticks = element_blank(), axis.text = element_blank())
+
+p9 = df |> ggplot() +
+  aes(x = pct_college) +
+  geom_histogram(aes(y = after_stat(density)), fill = "#5DC863") +
+  labs(x = "Percentage College") +
+  theme_bw() +
+  theme(axis.ticks = element_blank(), axis.text = element_blank())
+
+p10 <- df |> ggplot() +
+  aes(sample = pct_college) +
+  stat_qq_line() +
+  stat_qq(colour = "#5DC863", size = 1, alpha = 0.6) +
+  theme_bw() +
+  theme(axis.ticks = element_blank(), axis.text = element_blank())
+
+(p1 + p2) / (p3 + p4) / (p5 + p6)
+
+# grid.arrange(p1, p2, p3, p4, p5, p6, p7, p8,
+#              nrow = 4,
+#              layout_matrix = rbind(c(1, 2), c(3, 4), c(5, 6), c(7, 8)))
+```
+
+-   Distributions become more symmetrical, although deviations in Q-Q plots and outliers still exist.
+
+## Model Selection Methods {.smaller}
+
+### 1. Backward Stepwise
+
+::::: columns
+::: {.column width="50%"}
+a.  Begin with a **full model** with all predictor variables.
+b.  Fit the model using `lm()`.
+c.  Look for the least significant predictor (based on certain criterions) using `drop1()` and remove it from the model using `update()`.
+d.  Repeat until removing any variable no longer improves the chosen criterion.
+e.  Final model will consist of only statistically significant predictors.
+:::
+
+::: {.column width="50%"}
+```{r}
+#| message: false
+#| warning: false
+#| eval: false
+#| echo: true
+
+# Start with full model
+M0 = lm(price ~ ., data = df)
+
+# Find the least significant predictor
+drop1(M0, test = "F")
+
+# Remove the least significant predictor
+# Assume sewer_type is the least significant predictor
+M1 = update(M0, . ~ . - sewer_type)
+
+# Repeat until removal of variables no longer improves model
+# drop1(M1, test = "F")
+# M2 = update(M1, . ~ . -bedrooms)
+```
+:::
+:::::
+
+## Model Selection Methods {.smaller}
+
+### 2. Forward Stepwise
+
+::::: columns
+::: {.column width="50%"}
+a.  Begin with a **null model** without any predictor variables.
+b.  Fit the model using `lm()`.
+c.  Look for the most significant predictor using `add1()` and add it to the model using `update()`.
+d.  Stop when adding any remaining variable **no longer improves** the chosen criterion.
+e.  Most easily implemented using the `step()` function.
+:::
+
+::: {.column width="50%"}
+```{r}
+#| message: false
+#| warning: false
+#| eval: false
+#| echo: true
+
+# Null model
+M0_forward <- lm(price ~ 1, data = df)
+
+# Define the full model scope
+full_model <- lm(price ~ ., data = df_specific)
+
+final_model <- step(
+  # Start with the null model
+  M0_forward,
+ 
+  # Specify bounds
+  scope = list(lower = M0_forward, upper = full_model),
+ 
+  direction = "forward",
+  trace = FALSE)
+```
+:::
+:::::
+
+## Model Selection Criterions {.smaller}
+
+### 1. F-Test p-values
+
+a.  For each predictor variable $x_i$, perform an **F-test** to assess the null hypothesis that its coefficient is zero $(H_0:\beta_i=0)$ vs. the alternative hypothesis $(H_1:\beta_i \neq 0)$.
+b.  The resulting p-value below the significance level $(\alpha = 0.05)$ provides evidence to reject $H_0$, suggesting that $x_i$ is a significant predictor. Otherwise, it suggests that $x_i$ is not significant, hence we drop it from the model.
+
+```{r}
+#| echo: false
+#| results: hide
+#| message: false
+#| warning: false
+
+# Start with full model
+M0 = lm(price ~ ., data = df)
+
+# Find the least significant predictor
+drop1(M0, test = "F")
+
+# Remove the least significant predictor
+# Assume sewer_type is the least significant predictor
+M1 = update(M0, . ~ . - sewer_type)
+
+# Repeat until removal of variables no longer improves model
+# drop1(M1, test = "F")
+# M2 = update(M1, . ~ . -bedrooms)
+
+## Model Selection Criterion
+```
+
+![](images/clipboard-3761010216.png){fig-align="center"}
+
+## Model Selection Criterion {.smaller}
+
+### 2. Akaike Information Criterion (AIC)
+
+-   $AIC = n\ log(\frac{RSS}{n}) + 2p$
+-   Drop the predictor variable that would lead to the lowest AIC.
+-   Goal: Minimise AIC of the model.
+
+### 3. Bayesian Information Criterion (BIC)
+
+-   $BIC = n\ log(\frac{RSS}{n}) + p\ ln(n)$
+-   Similar to AIC, but penalizes complexity more strongly than AIC as $ln(n)$ grows faster than $2$.
+-   Drop the predictor variable that would lead to the lowest BIC.
+-   Goal: Minimise BIC of the model.
+
+## Selected Models {.smaller}
+
+From the raw data, we created two distinct datasets, each employing a unique set of transformations.
+
+-   **Set 1**: All right-skewed variables are transformed using a $log(x)$ transformation. (Practical)
+-   **Set 2**: Each skewed variable is transformed using its most suitable method (e.g., $log(x)$, $\sqrt{x}$, $x^2$...)
+
+```{r}
+#| echo: false
+#| message: false
+#| warning: false
+library(gt)
+
+transformation_table <- data.frame(
+  Variable = c("lot_size", "age", "land_value", "living_area", "pct_college"),
+  Transformation = c("log(0.001 × lot_size)", "sqrt(age)", "cbrt(land_value)", "log(living_area)", "pct_college ^ 2")
+)
+
+transformation_table %>%
+  gt() %>%
+  cols_label(
+    Variable = "Variable",
+    Transformation = "Most Appropriate Transformation"
+  ) %>%
+  fmt_markdown(columns = everything()) %>%
+  tab_style(
+    style = cell_text(weight = "bold"),
+    locations = cells_column_labels()
+  ) %>%
+  tab_options(
+    column_labels.background.color = "lightgray",
+    table.font.size = px(20),           # Larger text
+    column_labels.font.size = px(22),   # Larger header text
+    data_row.padding = px(15),          # More spacing between rows
+    table.width = pct(90)               # Use 90% of slide width
+  ) %>%
+  cols_width(
+    Variable ~ px(200),                 # Wider first column
+    Transformation ~ px(500)            # Much wider second column
+  )
+```
+
+## Selected Models {.smaller}
+
+### Models from Set 1 (log transformations only)
+
+```{r}
+#| include: false
+
+library(ggfortify)
+df_log <- data.frame(
+  log_price = log(df$price),
+  log_lot_size = log(df$lot_size + 0.001),
+  log_age = log(df$age + 0.001),
+  log_land_value = log(df$land_value),
+  log_living_area = log(df$living_area),
+  pct_college = df$pct_college,
+  bedrooms = df$bedrooms,
+  fireplaces = df$fireplaces,
+  bathrooms = df$bathrooms,
+  rooms = df$rooms,
+  waterfront = df$waterfront,
+  new_construct = df$new_construct,
+  central_air = df$central_air,
+  fuel_type = df$fuel_type,
+  heat_type = df$heat_type,
+  sewer_type = df$sewer_type,
+  test = df$test
+)
+df_log = df_log |> filter(log_price > mean(df_log$log_price) - 3 * sd(df_log$log_price) & log_price < mean(df_log$log_price) + 3 * sd(df_log$log_price))
+df_log_train = df_log |> filter(test == 0) |> select(-test)
+
+df_log_test = df_log |> filter(test == 1) |> select(-test)
+
+
+# AIC forward selection process for log predictors (df_log)
+M1_log_forward_AIC <- lm(log_price ~ 1, data = df_log_train)
+
+# Define the full model scope
+full_model <- lm(log_price ~ ., data = df_log_train)
+
+step_forward_aic_log <- step(M1_log_forward_AIC,
+                             scope = list(lower = M1_log_forward_AIC, upper = full_model),
+                             direction = "forward",
+                             trace = FALSE)
+
+step_forward_aic_log
+summary(step_forward_aic_log)$r.squared
+step_forward_aic_log_pred = predict(step_forward_aic_log, newdata = df_log_test)
+step_forward_aic_log_mse = sqrt(mean((df_log_test$log_price - step_forward_aic_log_pred) ^ 2))
+step_forward_aic_log_mae = mean(abs(df_log_test$log_price - step_forward_aic_log_pred))
+autoplot(step_forward_aic_log, which = c(1:2)) + theme_bw()
+
+
+
+
+# AIC Backward selection process for log predictors (df_log)
+M1_log_backward_AIC <- lm(log_price ~ ., data = df_log_train)
+
+step_backward_aic_log <- step(M1_log_backward_AIC,
+                              direction = "backward",
+                              trace = FALSE)
+
+step_backward_aic_log
+summary(step_backward_aic_log)$r.squared
+step_backward_aic_log_pred = predict(step_backward_aic_log, newdata = df_log_test)
+step_backward_aic_log_mse = sqrt(mean((df_log_test$log_price - step_backward_aic_log_pred) ^ 2))
+step_backward_aic_log_mae = mean(abs(df_log_test$log_price - step_backward_aic_log_pred))
+autoplot(step_backward_aic_log, which = c(1:2)) + theme_bw()
+
+
+
+
+# BIC Forward selection process for log_predictors (df_log)
+M1_log_forward_BIC <- lm(log_price ~ 1, data = df_log_train)
+
+# Define the full model scope
+full_model_log <- lm(log_price ~ ., data = df_log_train)
+
+step_forward_bic_log <- step(M1_log_forward_BIC,
+                                  scope = list(lower = M1_log_forward_BIC, upper = full_model_log),
+                                  direction = "forward",
+                                  k = log(nrow(df_log_train)),
+                                  trace = FALSE)
+
+step_forward_bic_log
+summary(step_forward_bic_log)$r.squared
+step_forward_bic_log_pred = predict(step_forward_bic_log, newdata = df_log_test)
+step_forward_bic_log_mse = sqrt(mean((df_log_test$log_price - step_forward_bic_log_pred) ^ 2))
+step_forward_bic_log_mae = mean(abs(df_log_test$log_price - step_forward_bic_log_pred))
+autoplot(step_forward_bic_log, which = c(1:2)) + theme_bw()
+
+
+
+
+# BIC Backward selection process for log_predictors (df_log)
+M1_log_backward_BIC <- lm(log_price ~ ., data = df_log_train)
+
+step_backward_bic_log = step(
+  M1_log_backward_BIC, direction = "backward",
+  k = log(nrow(df_log_train)),
+  trace = FALSE
+)
+
+step_backward_bic_log
+summary(step_backward_bic_log)$r.squared
+step_backward_bic_log_pred = predict(step_backward_bic_log, newdata = df_log_test)
+step_backward_bic_log_mse = sqrt(mean((df_log_test$log_price - step_backward_bic_log_pred) ^ 2))
+step_backward_bic_log_mae = mean(abs(df_log_test$log_price - step_backward_bic_log_pred))
+autoplot(step_backward_bic_log, which = c(1:2)) + theme_bw()
+
+
+
+
+# F-Test Backward selection process for log predictors (df_log)
+M1_log_backwards_F = lm(log_price ~ ., data = df_log_train)
+round(summary(M1_log_backwards_F)$coef, 3)
+
+drop1(M1_log_backwards_F, test = "F")
+# sewer_type most insignificant
+
+M2_log_backwards_F = update(M1_log_backwards_F, . ~ . -sewer_type)
+
+drop1(M2_log_backwards_F, test = "F")
+# fuel_type most insignificant
+
+M3_log_backwards_F = update(M2_log_backwards_F, . ~ . -fuel_type)
+
+drop1(M3_log_backwards_F, test = "F")
+# fireplaces most insignificant
+
+M4_log_backwards_F = update(M3_log_backwards_F, . ~ . -fireplaces)
+
+drop1(M4_log_backwards_F, test = "F")
+# log_age most insignificant
+
+M5_log_backwards_F = update(M4_log_backwards_F, . ~ . - log_age)
+
+drop1(M5_log_backwards_F, test = "F")
+# rooms most insignificant
+
+M6_log_backwards_F = update(M5_log_backwards_F, . ~ . -rooms)
+
+drop1(M6_log_backwards_F, test = "F")
+# bedrooms most insignificant
+
+M7_log_backwards_F = update(M6_log_backwards_F, . ~ . -bedrooms)
+
+drop1(M7_log_backwards_F, test = "F")
+# all are significant
+
+M7_log_backwards_F
+summary(M7_log_backwards_F)$r.squared
+M7_log_backwards_F_pred = predict(M7_log_backwards_F, newdata = df_log_test)
+M7_log_backwards_F_mse = sqrt(mean((df_log_test$log_price - M7_log_backwards_F_pred) ^ 2))
+M7_log_backwards_F_mae = mean(abs(df_log_test$log_price - M7_log_backwards_F_pred))
+autoplot(M7_log_backwards_F, which = c(1 : 2))
+```
+
+```{r}
+#| echo: false
+#| message: false
+#| warning: false
+
+library(gt)
+
+transformation_table <- data.frame(
+  number = c("1.","2.","3.","4.","5."),
+  method = c("Forward Stepwise AIC", "Backward Stepwise AIC", "Forward Stepwise BIC", "Backward Stepwise BIC", "Backward Stepwise F-Test p-value"),
+  number_of_predictors = c(
+    length(step_forward_aic_log$coefficients),
+    length(step_backward_aic_log$coefficients),
+    length(step_forward_bic_log$coefficients),
+    length(step_backward_bic_log$coefficients),
+    length(M7_log_backwards_F$coefficients)
+  ),
+  r_squared = c(
+    signif(summary(step_forward_aic_log)$r.squared, 3),
+    signif(summary(step_backward_aic_log)$r.squared, 3),
+    signif(summary(step_forward_bic_log)$r.squared, 3),
+    signif(summary(step_backward_bic_log)$r.squared, 3),
+    signif(summary(M7_log_backwards_F)$r.squared, 3)
+  ),
+  MSE = c(
+    signif(step_forward_aic_log_mse, 3),
+    signif(step_backward_aic_log_mse, 3),
+    signif(step_forward_bic_log_mse, 3),
+    signif(step_forward_bic_log_mse, 3),
+    signif(M7_log_backwards_F_mse, 3)
+  ),
+  MAE = c(
+    signif(step_forward_aic_log_mae, 3),
+    signif(step_backward_aic_log_mae, 3),
+    signif(step_forward_bic_log_mae, 3),
+    signif(step_forward_bic_log_mae, 3),
+    signif(M7_log_backwards_F_mae, 3)
+  )
+)
+
+transformation_table %>%
+  gt() %>%
+  cols_label(
+    number = "No.",
+    method = "Model Selection Method",
+    number_of_predictors = "Number of parameters",
+    r_squared = "R-Squared Value",
+    MSE = "MSE",
+    MAE = "MAE"
+  ) %>%
+  fmt_number(
+    columns = r_squared,
+    decimals = 3
+  ) %>%
+  tab_style(
+    style = cell_text(weight = "bold"),
+    locations = cells_column_labels()
+  ) %>%
+  tab_options(
+    column_labels.background.color = "lightgray",
+    table.font.size = px(20),
+    column_labels.font.size = px(22),
+    data_row.padding = px(15),
+    table.width = pct(90)
+  )
+```
+
+-   **Model Convergence**: Models 1 and 2 are identical, as are models 3 and 4.
+-   **Performance**: The $R^2\text{ values}$, $MSE$ and $MAE$ are similar across all models.
+-   **Observation**: BIC methods selected models with fewer predictors.
+
+## Selected Models
+
+### Best Model from Set 1
+
+::::: columns
+::: {.column width="30%"}
+```{r}
+library(gt)
+
+coefficient_table <- data.frame(
+  Predictor = c("Intercept", "log(Living area)", "log(Land value)", "log(Lot size)", "Bathrooms", "Waterfront", "Hot air heat type", "Hot water heat type", "No heat"),
+  Coefficient = c(6.87525, 0.50827, 0.12420, 0.02445, 0.13270, 0.48663, 0.07630, 0.01984, -0.37952)
+)
+
+coefficient_table %>%
+  gt() %>%
+  cols_label(
+    Predictor = "Predictor",
+    Coefficient = "Coefficient"
+  ) %>%
+  fmt_number(
+    columns = Coefficient,
+    decimals = 3
+  ) %>%
+  tab_style(
+    style = cell_text(weight = "bold"),
+    locations = cells_column_labels()
+  ) %>%
+  tab_options(
+    column_labels.background.color = "lightgray",
+    table.font.size = px(20),
+    column_labels.font.size = px(22),
+    data_row.padding = px(10),
+  )
+```
+:::
+
+::: {.column width="70%"}
+```{r}
+#| echo: false
+#| fig.height: 6
+#| fig.width: 8
+p1 = step_forward_bic_log |> ggplot() + aes(x = .fitted, y = .resid) +
+  geom_point() +
+  geom_hline(yintercept = 0, linetype = "dashed", colour = "blue") +
+  geom_smooth(method = "loess", se = TRUE, color = "red", linewidth = 0.5) +
+  labs(title = "Residual Plot", x = "Fitted values", y = "Residuals") +
+  theme_bw() +
+  theme(
+    plot.title = element_text(size = 18, face = "bold"),
+    axis.title.x = element_text(size = 16),
+    axis.title.y = element_text(size = 16)
+  )
+
+p2 = ggplot(mapping = aes(sample = residuals(step_forward_bic_log))) +
+  stat_qq() +
+  stat_qq_line() +
+  theme_bw() +
+  labs(title = "Q-Q Plot of Residuals", x = "Theoretical", y = "Sample") +
+  theme(
+    plot.title = element_text(size = 18, face = "bold"),
+    axis.title.x = element_text(size = 16),
+    axis.title.y = element_text(size = 16)
+  )
+
+p1 / p2
+```
+:::
+:::::
+
+## Selected Models {.smaller}
+
+### Models from Set 2
+
+```{r}
+#| include: false
+
+df_specific <- data.frame(
+  log_price = log(df$price),
+  log_lot_size = log(df$lot_size + 0.001),
+  sqrt_age = sqrt(df$age),
+  cbrt_land_value = df$land_value ^ (1 / 3),
+  log_living_area = log(df$living_area),
+  pct_college_squared = df$pct_college ^ 2,
+  bedrooms = df$bedrooms,
+  fireplaces = df$fireplaces,
+  bathrooms = df$bathrooms,
+  rooms = df$rooms,
+  waterfront = df$waterfront,
+  new_construct = df$new_construct,
+  central_air = df$central_air,
+  fuel_type = df$fuel_type,
+  heat_type = df$heat_type,
+  sewer_type = df$sewer_type,
+  test = df$test
+)
+
+df_specific = df_specific |> filter(
+  log_price > mean(df_specific$log_price) - 3 * sd(df_specific$log_price) & log_price < mean(df_specific$log_price) + 3 * sd(df_specific$log_price)
+)
+
+df_specific_train = df_specific |> filter(test == 0) |> select(-test)
+
+df_specific_test = df_specific |> filter(log_price > mean(df_specific$log_price) - 3 * sd(df_specific$log_price) & log_price < mean(df_specific$log_price) + 3 * sd(df_specific$log_price) &
+  test == 1
+) |> select(-test)
+
+# AIC Forward selection process for specific transformed predictors (df_specific)
+M1_specific_forward_AIC <- lm(log_price ~ 1, data = df_specific_train)
+
+# Define the full model scope
+full_model_specific <- lm(log_price ~ ., data = df_specific_train)
+
+step_forward_aic_specific <- step(M1_specific_forward_AIC,
+                             scope = list(lower = M1_specific_forward_AIC, upper = full_model_specific),
+                             direction = "forward",
+                             trace = FALSE)
+
+step_forward_aic_specific
+summary(step_forward_aic_specific)$r.squared
+step_forward_aic_specific_pred = predict(step_forward_aic_specific, newdata = df_specific_test)
+step_forward_aic_specific_mse = sqrt(mean((df_specific_test$log_price - step_forward_aic_specific_pred) ^ 2))
+step_forward_aic_specific_mae = mean(abs(df_specific_test$log_price - step_forward_aic_specific_pred))
+autoplot(step_forward_aic_specific, which = c(1:2)) + theme_bw()
+
+
+
+
+# AIC Backward selection process for specific transformed predictors (df_specific)
+M1_specific_backward_AIC <- lm(log_price ~ ., data = df_specific_train)
+
+step_backward_aic_specific <- step(M1_specific_backward_AIC,
+                                   direction = "backward",
+                                   trace = FALSE)
+
+step_backward_aic_specific
+summary(step_backward_aic_specific)$r.squared
+step_backward_aic_specific_pred = predict(step_backward_aic_specific, newdata = df_specific_test)
+step_backward_aic_specific_mse = sqrt(mean((df_specific_test$log_price - step_backward_aic_specific_pred) ^ 2))
+step_backward_aic_specific_mae = mean(abs(df_specific_test$log_price - step_backward_aic_specific_pred))
+autoplot(step_backward_aic_specific, which = c(1:2)) + theme_bw()
+
+
+
+
+# BIC Forward selection process for specific transformed predictors (df_specific)
+M1_specific_forward_BIC <- lm(log_price ~ 1, data = df_specific_train)
+
+# Define the full model scope
+full_model_specific <- lm(log_price ~ ., data = df_specific_train)
+
+step_forward_bic_specific <- step(M1_specific_forward_BIC,
+                                  scope = list(lower = M1_specific_forward_BIC, upper = full_model_specific),
+                                  direction = "forward",
+                                  k = log(nrow(df_specific_train)),
+                                  trace = FALSE)
+
+step_forward_bic_specific
+summary(step_forward_bic_specific)$r.squared
+step_forward_bic_specific_pred = predict(step_forward_bic_specific, newdata = df_specific_test)
+step_forward_bic_specific_mse = sqrt(mean((df_specific_test$log_price - step_forward_bic_specific_pred) ^ 2))
+step_forward_bic_specific_mae = mean(abs(df_specific_test$log_price - step_forward_bic_specific_pred))
+autoplot(step_forward_bic_specific, which = c(1:2)) + theme_bw()
+
+
+
+
+# BIC Backward selection process for specific transformed predictors (df_specific)
+M1_specific_backward_BIC <- lm(log_price ~ ., data = df_specific_train)
+
+step_backward_bic_specific = step(
+  M1_specific_backward_BIC, direction = "backward",
+  k = log(nrow(df_specific_train)),
+  trace = FALSE
+)
+
+step_backward_bic_specific
+summary(step_backward_bic_specific)$r.squared
+step_backward_bic_specific_pred = predict(step_backward_bic_specific, newdata = df_specific_test)
+step_backward_bic_specific_mse = sqrt(mean((df_specific_test$log_price - step_backward_bic_specific_pred) ^ 2))
+step_backward_bic_specific_mae = mean(abs(df_specific_test$log_price - step_backward_bic_specific_pred))
+autoplot(step_backward_bic_specific, which = c(1:2)) + theme_bw()
+
+
+
+
+# F-Test Backward selection process for specific transformed predictors (df_specific)
+M1_specific_backwards_F = lm(log_price ~ ., data = df_specific_train)
+round(summary(M1_specific_backwards_F)$coef, 3)
+
+drop1(M1_specific_backwards_F, test = "F")
+# sewer_type most insignificant
+
+M2_specific_backwards_F = update(M1_specific_backwards_F, . ~ . -sewer_type)
+
+drop1(M2_specific_backwards_F, test = "F")
+# fireplaces most insignificant
+
+M3_specific_backwards_F = update(M2_specific_backwards_F, . ~ . -fireplaces)
+
+drop1(M3_specific_backwards_F, test = "F")
+# fuel_type most insignificant
+
+M4_specific_backwards_F = update(M3_specific_backwards_F, . ~ . -fuel_type)
+
+drop1(M4_specific_backwards_F, test = "F")
+# bedrooms most insignificant
+
+M5_specific_backwards_F = update(M4_specific_backwards_F, . ~ . -bedrooms)
+
+drop1(M5_specific_backwards_F, test = "F")
+# rooms most insignificant
+
+M6_specific_backwards_F = update(M5_specific_backwards_F, . ~ . -rooms)
+
+drop1(M6_specific_backwards_F, test= "F")
+# central_air most insignificant
+
+M7_specific_backwards_F = update(M6_specific_backwards_F, . ~ . -central_air)
+
+drop1(M7_specific_backwards_F, test = "F")
+# all are significant
+
+M7_specific_backwards_F
+summary(M7_specific_backwards_F)$r.squared
+M7_specific_backwards_F_pred = predict(M7_specific_backwards_F, newdata = df_specific_test)
+M7_specific_backwards_F_mse = sqrt(mean((df_specific_test$log_price - M7_specific_backwards_F_pred) ^ 2))
+M7_specific_backwards_F_mae = mean(abs(df_specific_test$log_price - M7_specific_backwards_F_pred))
+autoplot(M7_specific_backwards_F, which = c(1:2))
+```
+
+```{r}
+#| echo: false
+#| message: false
+#| warning: false
+
+library(gt)
+
+transformation_table <- data.frame(
+  number = c("1.","2.","3.","4.","5."),
+  method = c("Forward Stepwise AIC", "Backward Stepwise AIC", "Forward Stepwise BIC", "Backward Stepwise BIC", "Backward Stepwise F-Test p-value"),
+  number_of_predictors = c(
+    length(step_forward_aic_specific$coefficients),
+    length(step_backward_aic_specific$coefficients),
+    length(step_forward_bic_specific$coefficients),
+    length(step_backward_bic_specific$coefficients),
+    length(M7_specific_backwards_F$coefficients)
+  ),
+  r_squared = c(
+    signif(summary(step_forward_aic_specific)$r.squared, 3),
+    signif(summary(step_backward_aic_specific)$r.squared, 3),
+    signif(summary(step_forward_bic_specific)$r.squared, 3),
+    signif(summary(step_backward_bic_specific)$r.squared, 3),
+    signif(summary(M7_specific_backwards_F)$r.squared, 3)
+  ),
+  MSE = c(
+    signif(step_forward_aic_specific_mse, 3),
+    signif(step_backward_aic_specific_mse, 3),
+    signif(step_forward_bic_specific_mse, 3),
+    signif(step_forward_bic_specific_mse, 3),
+    signif(M7_specific_backwards_F_mse, 3)
+  ),
+  MAE = c(
+    signif(step_forward_aic_specific_mae, 3),
+    signif(step_backward_aic_specific_mae, 3),
+    signif(step_forward_bic_specific_mae, 3),
+    signif(step_forward_bic_specific_mae, 3),
+    signif(M7_specific_backwards_F_mae, 3)
+  )
+)
+
+transformation_table %>%
+  gt() %>%
+  cols_label(
+    number = "No.",
+    method = "Model Selection Method",
+    number_of_predictors = "Number of parameters",
+    r_squared = "R-Squared Value",
+    MSE = "MSE",
+    MAE = "MAE"
+  ) %>%
+  fmt_number(
+    columns = r_squared,
+    decimals = 3
+  ) %>%
+  tab_style(
+    style = cell_text(weight = "bold"),
+    locations = cells_column_labels()
+  ) %>%
+  tab_options(
+    column_labels.background.color = "lightgray",
+    table.font.size = px(20),
+    column_labels.font.size = px(22),
+    data_row.padding = px(15),
+    table.width = pct(90)
+  )
+```
+
+-   **Model Convergence**: Models 1 and 2 are identical, as are models 3 and 4.
+-   **Performance**: The $R^2\text{ values}$, $MSE$ and $MAE$ are similar across all models.
+-   **Observation**: BIC methods selected models with fewer predictors.
+
+## Selected Models
+
+### Best Model from Set 2
+
+::::: columns
+::: {.column width="30%"}
+```{r}
+library(gt)
+
+coefficient_table <- data.frame(
+  Predictor = c("Intercept", "log(Living area)", "cbrt(Land value)", "log(Lot size)", "sqrt(Age)", "Bathrooms", "waterfront", "New Construct"),
+  Coefficient = c(7.74090, 0.52432, 0.01536, 0.02515, -0.01803, 0.10449, 0.48107, -0.15645)
+)
+
+coefficient_table %>%
+  gt() %>%
+  cols_label(
+    Predictor = "Predictor",
+    Coefficient = "Coefficient"
+  ) %>%
+  fmt_number(
+    columns = Coefficient,
+    decimals = 3
+  ) %>%
+  tab_style(
+    style = cell_text(weight = "bold"),
+    locations = cells_column_labels()
+  ) %>%
+  tab_options(
+    column_labels.background.color = "lightgray",
+    table.font.size = px(20),
+    column_labels.font.size = px(22),
+    data_row.padding = px(10),
+  )
+```
+:::
+
+::: {.column width="70%"}
+```{r}
+#| echo: false
+#| fig.height: 6
+#| fig.width: 8
+p1 = step_forward_bic_specific |> ggplot() + aes(x = .fitted, y = .resid) +
+  geom_point() +
+  geom_hline(yintercept = 0, linetype = "dashed", colour = "blue") +
+  geom_smooth(method = "loess", se = TRUE, color = "red", linewidth = 0.5) +
+  labs(title = "Residuals vs Fitted Values Plot", x = "Fitted values", y = "Residuals") +
+  theme_bw() +
+  theme(
+    plot.title = element_text(size = 18, face = "bold"),
+    axis.title.x = element_text(size = 16),
+    axis.title.y = element_text(size = 16)
+  )
+
+p2 = ggplot(mapping = aes(sample = residuals(step_forward_bic_specific))) +
+  stat_qq() +
+  stat_qq_line() +
+  theme_bw() +
+  labs(title = "Q-Q Plot of Residuals", x = "Theoretical", y = "Sample") +
+  theme(
+    plot.title = element_text(size = 18, face = "bold"),
+    axis.title.x = element_text(size = 16),
+    axis.title.y = element_text(size = 16)
+  )
+
+p1 / p2
+```
+:::
+:::::
+
+## Further Performance Assessments {.smaller}
+
+### 10-Fold Cross Validation
+
+::::: columns
+::: {.column width="60%"}
+```{r}
+#| fig.height: 6.5
+#| fig.width: 7
+library(caret)
+library(tidyverse)
+df_log_cv <- df_log |> select(-test)
+df_specific_cv <- df_specific |> select(-test)
+set.seed(100)
+cv_log <- train(
+  log_price ~ log_living_area + log_land_value + bathrooms + waterfront + heat_type + log_lot_size,
+  data = df_log_cv,
+  method = "lm",
+  trControl = trainControl(
+    method = "cv",
+    number = 10,
+    verboseIter = FALSE,
+    savePredictions = TRUE
+  )
+)
+set.seed(100)
+cv_specific <- train(
+  log_price ~ log_living_area + cbrt_land_value + bathrooms + waterfront + sqrt_age + new_construct + log_lot_size,
+  data = df_specific_cv,
+  method = "lm",
+  trControl = trainControl(
+    method = "cv",
+    number = 10,
+    verboseIter = FALSE,
+    savePredictions = TRUE
+  )
+)
+library(patchwork)
+results <- resamples(list(Set1_log_only = cv_log, Set2_unique = cv_specific))
+
+p1 <- ggplot(results, metric = "MAE") +
+  labs(y = "MAE", title = "Mean Absolute Error (10-Fold CV)") +
+  theme_bw() +
+  theme(axis.text.y = element_text(size = 12))
+
+p2 <- ggplot(results, metric = "RMSE") +
+  labs(y = "RMSE", title = "Root Mean Square Error (10-Fold CV)") +
+  theme_bw() +
+  theme(axis.text.y = element_text(size = 12))
+
+p3 <- ggplot(results, metric = "Rsquared") +
+  labs(y = "R-squared", title = "R-squared (10-Fold CV)") +
+  theme_bw() +
+  theme(axis.text.y = element_text(size = 12))
+
+p2 / p1 / p3
+```
+:::
+
+::: {.column width="40%"}
+```{r}
+library(dplyr)
+library(tidyr)
+library(gt)
+performance_summary <- data.frame(
+  Model = c("Set1_log", "Set2_unique"),
+  RMSE = c(median(results$values$`Set1_log_only~RMSE`),
+           median(results$values$`Set2_unique~RMSE`)),
+  MAE = c(median(results$values$`Set1_log_only~MAE`),
+          median(results$values$`Set2_unique~MAE`)),
+  Rsquared = c(median(results$values$`Set1_log_only~Rsquared`),
+               median(results$values$`Set2_unique~Rsquared`))
+)
+performance_summary_vertical <- performance_summary %>%
+  pivot_longer(cols = -Model, names_to = "Metric", values_to = "Value") %>%
+  pivot_wider(names_from = Model, values_from = Value)
+performance_summary_vertical %>%
+  gt() %>%
+  cols_label(
+    Metric = "Performance Metric",
+    Set1_log = "Set 1 (Log Only)",
+    Set2_unique = "Set 2 Unique Transforms)"
+  ) %>%
+  fmt_number(
+    columns = c(Set1_log, Set2_unique),
+    decimals = 3
+  ) %>%
+  tab_style(
+    style = cell_text(weight = "bold"),
+    locations = cells_column_labels()
+  ) %>%
+  tab_options(
+    column_labels.background.color = "lightgray",
+    table.font.size = px(20),
+    column_labels.font.size = px(22),
+    data_row.padding = px(10)
+  ) %>%
+  tab_header(
+    title = "10-Fold Cross Validation Results",
+    subtitle = "Median Performance Across 10 Folds"
+  )
+```
+
+![](images/clipboard-3304989008.png){fig-align="center" width="250"}
+:::
+:::::
+
+## Limitations of models {.smaller}
+
+-   Stepwise selection method
+    -   Does not guarantee finding the best overall model.
+    -   Can get stuck **at a local minimum** instead of a global minimum during the **optimisation** of the BIC values.
+-   BIC Selection Criterion used
+    -   Could be **too conservative** due to the heavier $p\ log(n)$ penalty.
+    -   May have removed predictors that are actually significant.
+-   Less accurate at predicting extreme prices due to **exclusion of outliers** during training.
+-   Time Extrapolation: Based on the 2006 data, recent market changes are not included.
+
+## Conclusion {.smaller}
+
+### Key Findings
+
+-   Forward and Backward **Stepwise** selection methods chose models with similar performance.
+-   The **BIC selection criterion** effectively selected a more **concise** model, reducing the complexity of the model without sacrificing too much accuracy.
+-   Careful application of **unique transformations** results in models that perform slightly better.
+-   Key predictors appearing in the top models:
+    -   Living area, Land value, Lot size, Number of bathrooms, Presence of Waterfronts.
+
+## Conclusion {.smaller}
+
+### Future improvements
+
+-   Implement **exhaustive search techniques** to identify the most optimal models.
+-   **Isolate and model outliers separately** to improve overall predictive performance.
+-   **Assess linearity** between predictors and the target using scatterplots, applying **transformations** where needed to improve fit.
